@@ -285,6 +285,35 @@
 
     </section>
 
+    <!-- Team Balance -->
+    <section class="bg-white rounded-2xl shadow-sm border border-slate-200/80 p-5">
+      <h2 class="font-display text-xl uppercase tracking-wide text-slate-900 flex items-center gap-2 mb-4">
+        <i class="fa-solid fa-scale-balanced text-emerald-600"></i>
+        Team Balance
+      </h2>
+      <div class="grid grid-cols-2 gap-4">
+        <div class="text-left">
+          <p id="balAName" class="font-display text-lg uppercase truncate"></p>
+          <p id="balATotal" class="text-3xl font-extrabold text-slate-900"></p>
+          <p id="balADetail" class="text-xs text-slate-500"></p>
+          <p id="balARoles" class="text-xs font-semibold text-slate-600 mt-1"></p>
+        </div>
+        <div class="text-right">
+          <p id="balBName" class="font-display text-lg uppercase truncate"></p>
+          <p id="balBTotal" class="text-3xl font-extrabold text-slate-900"></p>
+          <p id="balBDetail" class="text-xs text-slate-500"></p>
+          <p id="balBRoles" class="text-xs font-semibold text-slate-600 mt-1"></p>
+        </div>
+      </div>
+      <div class="relative mt-3 flex h-6 rounded-full overflow-hidden bg-slate-100 text-[11px] font-bold text-white">
+        <div id="balABar" class="flex items-center justify-start pl-3 transition-all"></div>
+        <div id="balBBar" class="flex items-center justify-end pr-3 transition-all"></div>
+        <div class="absolute left-1/2 top-0 bottom-0 w-0.5 bg-white"></div>
+      </div>
+      <div id="balVerdict"></div>
+      <p id="balNote" class="text-xs text-slate-500 text-center mt-2"></p>
+    </section>
+
     <!-- Squad Graphic Generator Section -->
     <section class="bg-white rounded-2xl shadow-sm border border-slate-200/80 p-5">
       <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-slate-100">
@@ -685,9 +714,150 @@
       player.role = player.role === role ? '' : role;
       saveState();
       renderAll();
-      if (currentPosterMode && !document.getElementById('posterCanvasContainer').classList.contains('hidden')) {
-        redrawPoster();
+    }
+
+    // Ability gauge: 1-5, stored in player.rating (0 = not rated)
+    const RATING_WORDS = ['Not rated', 'Beginner', 'Fair', 'Good', 'Very good', 'Star'];
+    const DEFAULT_RATING = 3; // unrated players count as average in team weighting
+
+    function setRating(id, value) {
+      const player = appState.players.find(p => p.id === id);
+      if (!player) return;
+      player.rating = player.rating === value ? 0 : value;
+      saveState();
+      renderAll();
+    }
+
+    function teamStats(teamKey) {
+      const roster = appState.players.filter(p => p.team === teamKey);
+      const total = roster.reduce((sum, p) => sum + (p.rating || DEFAULT_RATING), 0);
+      return {
+        size: roster.length,
+        total,
+        avg: roster.length ? total / roster.length : 0,
+        unrated: roster.filter(p => !p.rating).length,
+        bat: roster.filter(p => p.role === 'bat').length,
+        bowl: roster.filter(p => p.role === 'bowl').length,
+        ar: roster.filter(p => p.role === 'ar').length
+      };
+    }
+
+    const BALANCE_TONES = {
+      none:  { classes: 'bg-slate-100 text-slate-600', color: '#cbd5e1' },
+      even:  { classes: 'bg-emerald-100 text-emerald-800', color: '#34d399' },
+      edge:  { classes: 'bg-amber-100 text-amber-800', color: '#fbbf24' },
+      clear: { classes: 'bg-rose-100 text-rose-800', color: '#fb7185' }
+    };
+
+    function balanceVerdict(a, b) {
+      // With equal squad sizes compare totals; otherwise compare averages
+      let verdict, level;
+      if (!a.size || !b.size) {
+        verdict = 'Add players to both teams to compare them.';
+        level = 'none';
+      } else {
+        const sameSize = a.size === b.size;
+        const diff = sameSize ? a.total - b.total : a.avg - b.avg;
+        const gap = Math.abs(diff);
+        const stronger = diff > 0 ? appState.teamA.name : appState.teamB.name;
+        const amount = sameSize ? `${gap} rating point${gap === 1 ? '' : 's'}` : `${gap.toFixed(1)} on average rating`;
+        if (gap <= (sameSize ? 2 : 0.2)) {
+          verdict = 'Well balanced';
+          level = 'even';
+        } else if (gap <= (sameSize ? 5 : 0.5)) {
+          verdict = `Slight edge to ${stronger} (+${amount})`;
+          level = 'edge';
+        } else {
+          verdict = `${stronger} is clearly stronger (+${amount})`;
+          level = 'clear';
+        }
+        if (!sameSize) verdict += ` • squad sizes differ (${a.size} v ${b.size})`;
       }
+      return { verdict, level };
+    }
+
+    function drawBalance(ctx, width, top) {
+      const a = teamStats('A');
+      const b = teamStats('B');
+      if (!a.size || !b.size) return;
+
+      const { verdict, level } = balanceVerdict(a, b);
+      const barX = 60;
+      const barW = width - 120;
+      const splitW = barW * a.total / (a.total + b.total);
+
+      ctx.fillStyle = 'rgba(255,255,255,0.05)';
+      drawRoundRect(ctx, 40, top, width - 80, 150, 18);
+      ctx.fill();
+
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '700 24px Oswald, sans-serif';
+      ctx.fillText('TEAM BALANCE', width / 2, top + 36);
+
+      ctx.font = '600 16px Inter, sans-serif';
+      ctx.fillStyle = '#cbd5e1';
+      const line = s => `${s.total} pts  •  avg ${s.avg.toFixed(1)}  •  ${s.bat} Bat / ${s.bowl} Bowl / ${s.ar} AR`;
+      ctx.textAlign = 'left';
+      ctx.fillText(line(a), barX, top + 62, barW / 2 - 100);
+      ctx.textAlign = 'right';
+      ctx.fillText(line(b), barX + barW, top + 62, barW / 2 - 100);
+
+      // Split strength bar with a marker at the halfway point
+      ctx.save();
+      drawRoundRect(ctx, barX, top + 76, barW, 28, 14);
+      ctx.clip();
+      ctx.fillStyle = appState.teamA.color;
+      ctx.fillRect(barX, top + 76, splitW, 28);
+      ctx.fillStyle = appState.teamB.color;
+      ctx.fillRect(barX + splitW, top + 76, barW - splitW, 28);
+      ctx.restore();
+
+      const shareA = Math.round(a.total / (a.total + b.total) * 100);
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '800 14px Inter, sans-serif';
+      ctx.textAlign = 'left';
+      ctx.fillText(`${shareA}%`, barX + 14, top + 95);
+      ctx.textAlign = 'right';
+      ctx.fillText(`${100 - shareA}%`, barX + barW - 14, top + 95);
+      ctx.fillRect(width / 2 - 1, top + 72, 3, 36);
+
+      ctx.textAlign = 'center';
+      ctx.fillStyle = BALANCE_TONES[level].color;
+      ctx.font = '700 20px Inter, sans-serif';
+      ctx.fillText(verdict, width / 2, top + 134, barW);
+    }
+
+    function renderBalance() {
+      const a = teamStats('A');
+      const b = teamStats('B');
+      const sum = a.total + b.total;
+      const shareA = sum ? Math.round(a.total / sum * 100) : 50;
+
+      [['A', a, appState.teamA, shareA], ['B', b, appState.teamB, 100 - shareA]].forEach(([key, s, team, share]) => {
+        document.getElementById(`bal${key}Name`).textContent = team.name;
+        document.getElementById(`bal${key}Name`).style.color = team.color;
+        document.getElementById(`bal${key}Total`).textContent = s.total;
+        document.getElementById(`bal${key}Detail`).textContent =
+          `${s.size} players • average ${s.avg.toFixed(1)} / 5`;
+        document.getElementById(`bal${key}Roles`).textContent =
+          `${s.bat} Bat • ${s.bowl} Bowl • ${s.ar} AR`;
+        const bar = document.getElementById(`bal${key}Bar`);
+        bar.style.width = `${sum ? share : 50}%`;
+        bar.style.backgroundColor = team.color;
+        bar.textContent = sum ? `${share}%` : '';
+      });
+
+      const { verdict, level } = balanceVerdict(a, b);
+      const tone = BALANCE_TONES[level].classes;
+      const el = document.getElementById('balVerdict');
+      el.textContent = verdict;
+      el.className = `mt-4 px-4 py-2.5 rounded-xl text-sm font-bold text-center ${tone}`;
+
+      const unrated = a.unrated + b.unrated;
+      document.getElementById('balNote').textContent = unrated
+        ? `${unrated} unrated player${unrated === 1 ? ' is' : 's are'} counted as 3 (average).`
+        : '';
     }
 
     function drawRoleBadge(ctx, role, x, y, w, h) {
@@ -943,6 +1113,7 @@
       if (teamKey === 'B') appState.teamB.name = val || 'TEAM B';
       saveState();
       renderDraftBanner();
+      renderBalance();
       updatePosterButtons();
     }
 
@@ -951,6 +1122,7 @@
       if (teamKey === 'B') appState.teamB.color = hex;
       saveState();
       renderTeamHeaders();
+      renderBalance();
     }
 
     function exportJSON() {
@@ -1019,7 +1191,11 @@
       renderTeamHeaders();
       renderDraftBanner();
       renderPlayerLists();
+      renderBalance();
       updatePosterButtons();
+      if (currentPosterMode && !document.getElementById('posterCanvasContainer').classList.contains('hidden')) {
+        redrawPoster();
+      }
     }
 
     function renderTeamHeaders() {
@@ -1193,6 +1369,14 @@
                   <button onclick="setRole('${player.id}', '${key}')" aria-pressed="${player.role === key}" title="${r.label}"
                     class="px-2 py-0.5 rounded-md border text-[10px] font-bold transition cursor-pointer ${player.role === key ? r.active : 'border-slate-200 text-slate-400 hover:text-slate-700 hover:border-slate-400'}">${r.short}</button>
                 `).join('')}
+              </div>
+              <div class="flex items-center gap-0.5 mt-1" role="group" aria-label="Ability">
+                ${[1, 2, 3, 4, 5].map(n => `
+                  <button onclick="setRating('${player.id}', ${n})" title="${n}/5 ${RATING_WORDS[n]}" aria-label="Ability ${n} of 5" class="py-1 cursor-pointer">
+                    <span class="block w-4 h-2 rounded-sm ${n <= (player.rating || 0) ? 'bg-amber-400' : 'bg-slate-200'}"></span>
+                  </button>
+                `).join('')}
+                <span class="ml-1 text-[10px] font-semibold text-slate-500 whitespace-nowrap">${RATING_WORDS[player.rating || 0]}</span>
               </div>
             </div>
           </div>
@@ -1401,7 +1585,10 @@
       const rowHeight = 54;
       const headerHeight = 285;
       const footerHeight = 90;
-      const height = headerHeight + maxRows * rowHeight + footerHeight;
+      // Extra space for the balance panel when both squads have players
+      const balanceHeight = rosterA.length && rosterB.length ? 170 : 0;
+      const rowsBottom = headerHeight + maxRows * rowHeight;
+      const height = rowsBottom + balanceHeight + footerHeight;
 
       canvas.width = width;
       canvas.height = height;
@@ -1489,7 +1676,7 @@
       ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.moveTo(width / 2, 240);
-      ctx.lineTo(width / 2, height - 75);
+      ctx.lineTo(width / 2, rowsBottom - 20);
       ctx.stroke();
 
       // Render Helper for each column
@@ -1544,6 +1731,8 @@
       const colWidth = width / 2 - 110;
       drawColumn(rosterA, 60, colWidth, teamA.color);
       drawColumn(rosterB, width / 2 + 50, colWidth, teamB.color);
+
+      drawBalance(ctx, width, rowsBottom);
 
       // Footer
       ctx.textAlign = 'center';

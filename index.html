@@ -237,6 +237,7 @@
           <input type="text" id="teamANameInput" value="TEAM ALPHA"
             class="w-full bg-white/15 hover:bg-white/20 focus:bg-white/25 text-white placeholder-white/70 font-display text-xl tracking-wide uppercase px-3 py-1.5 rounded-xl border border-white/25 focus:outline-none focus:ring-2 focus:ring-white/60"
             oninput="updateTeamName('A', this.value)" />
+          <div id="teamARoles" class="grid grid-cols-3 gap-2 mt-2"></div>
         </div>
 
         <!-- Team A Drop Zone -->
@@ -271,6 +272,7 @@
           <input type="text" id="teamBNameInput" value="TEAM BRAVO"
             class="w-full bg-white/15 hover:bg-white/20 focus:bg-white/25 text-white placeholder-white/70 font-display text-xl tracking-wide uppercase px-3 py-1.5 rounded-xl border border-white/25 focus:outline-none focus:ring-2 focus:ring-white/60"
             oninput="updateTeamName('B', this.value)" />
+          <div id="teamBRoles" class="grid grid-cols-3 gap-2 mt-2"></div>
         </div>
 
         <!-- Team B Drop Zone -->
@@ -797,7 +799,7 @@
 
       ctx.font = '600 16px Inter, sans-serif';
       ctx.fillStyle = '#cbd5e1';
-      const line = s => `${s.total} pts  •  avg ${s.avg.toFixed(1)}  •  ${s.bat} Bat / ${s.bowl} Bowl / ${s.ar} AR`;
+      const line = s => `${s.total} pts  •  avg ${s.avg.toFixed(1)}`;
       ctx.textAlign = 'left';
       ctx.fillText(line(a), barX, top + 62, barW / 2 - 100);
       ctx.textAlign = 'right';
@@ -828,9 +830,20 @@
       ctx.fillText(verdict, width / 2, top + 134, barW);
     }
 
+    function renderRoleCounts(key, stats) {
+      document.getElementById(`team${key}Roles`).innerHTML = Object.entries(ROLES).map(([role, r]) => `
+        <div class="flex items-center justify-center gap-1.5 bg-black/25 rounded-lg py-1.5" title="${r.label}">
+          <img src="${roleIconURL(role, r.color)}" alt="${r.label}" class="w-5 h-5" />
+          <span class="text-base font-extrabold">${stats[role]}</span>
+        </div>
+      `).join('');
+    }
+
     function renderBalance() {
       const a = teamStats('A');
       const b = teamStats('B');
+      renderRoleCounts('A', a);
+      renderRoleCounts('B', b);
       const sum = a.total + b.total;
       const shareA = sum ? Math.round(a.total / sum * 100) : 50;
 
@@ -860,16 +873,93 @@
         : '';
     }
 
-    function drawRoleBadge(ctx, role, x, y, w, h) {
+    // Role icons are drawn in code so they look the same on every phone
+    function drawRoleIcon(ctx, role, cx, cy, size, color) {
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.scale(size / 24, size / 24); // drawn on a 24 x 24 grid
+      ctx.fillStyle = color;
+      ctx.strokeStyle = color;
+
+      const bat = () => {
+        ctx.save();
+        ctx.rotate(Math.PI / 4);
+        drawRoundRect(ctx, -1.6, -12, 3.2, 9, 1.4); // handle
+        ctx.fill();
+        drawRoundRect(ctx, -4, -4, 8, 16, 2);       // blade
+        ctx.fill();
+        ctx.restore();
+      };
+      const ball = (x, y, r) => {
+        ctx.beginPath();
+        ctx.arc(x, y, r, 0, Math.PI * 2);
+        ctx.fill();
+      };
+      const speedLines = () => {
+        ctx.lineWidth = 2;
+        ctx.lineCap = 'round';
+        [[-11, -5, -3], [-12, -3, 0], [-11, -5, 3]].forEach(([x1, x2, y]) => {
+          ctx.beginPath();
+          ctx.moveTo(x1, y * 1.5);
+          ctx.lineTo(x2, y * 1.5);
+          ctx.stroke();
+        });
+      };
+
+      if (role === 'bat') bat();
+      if (role === 'bowl') {
+        speedLines();
+        ball(4, 0, 7);
+      }
+      if (role === 'ar') {
+        ctx.save();
+        ctx.translate(-2, -1);
+        bat();
+        ctx.restore();
+        ball(6.5, 6.5, 4.8);
+      }
+      ctx.restore();
+    }
+
+    const iconCache = {};
+    function roleIconURL(role, color) {
+      const key = role + color;
+      if (!iconCache[key]) {
+        const c = document.createElement('canvas');
+        c.width = c.height = 48;
+        drawRoleIcon(c.getContext('2d'), role, 24, 24, 44, color);
+        iconCache[key] = c.toDataURL();
+      }
+      return iconCache[key];
+    }
+
+    function drawRoleBadge(ctx, role, x, y, size) {
       const r = ROLES[role];
       if (!r) return;
       ctx.fillStyle = r.color;
-      drawRoundRect(ctx, x, y, w, h, 7);
+      drawRoundRect(ctx, x, y, size, size, 8);
       ctx.fill();
-      ctx.fillStyle = '#090d16';
-      ctx.font = '800 12px Inter, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText(r.label, x + w / 2, y + h / 2 + 4);
+      drawRoleIcon(ctx, role, x + size / 2, y + size / 2, size - 7, '#090d16');
+    }
+
+    // Labelled role counters for the posters (they double as the icon key)
+    function drawRoleCounts(ctx, roster, x, y, totalWidth) {
+      const plural = { bat: 'BATTERS', bowl: 'BOWLERS', ar: 'ALL-ROUNDERS' };
+      const single = { bat: 'BATTER', bowl: 'BOWLER', ar: 'ALL-ROUNDER' };
+      const gap = 10;
+      const chipW = (totalWidth - gap * 2) / 3;
+      Object.keys(ROLES).forEach((role, i) => {
+        const n = roster.filter(p => p.role === role).length;
+        const chipX = x + i * (chipW + gap);
+        ctx.fillStyle = 'rgba(255,255,255,0.09)';
+        drawRoundRect(ctx, chipX, y, chipW, 40, 10);
+        ctx.fill();
+        drawRoleBadge(ctx, role, chipX + 8, y + 6, 28);
+        ctx.fillStyle = '#ffffff';
+        ctx.font = '700 15px Inter, sans-serif';
+        ctx.textAlign = 'left';
+        ctx.fillText(`${n} ${n === 1 ? single[role] : plural[role]}`, chipX + 44, y + 25, chipW - 50);
+      });
     }
 
     function assignPlayerToTeam(playerId, targetTeam) {
@@ -1367,7 +1457,7 @@
               <div class="flex items-center gap-1 mt-1">
                 ${Object.entries(ROLES).map(([key, r]) => `
                   <button onclick="setRole('${player.id}', '${key}')" aria-pressed="${player.role === key}" title="${r.label}"
-                    class="px-2 py-0.5 rounded-md border text-[10px] font-bold transition cursor-pointer ${player.role === key ? r.active : 'border-slate-200 text-slate-400 hover:text-slate-700 hover:border-slate-400'}">${r.short}</button>
+                    aria-label="${r.label}" class="w-8 h-7 flex items-center justify-center rounded-md border text-[10px] font-bold transition cursor-pointer ${player.role === key ? r.active : 'border-slate-200 hover:border-slate-400'}"><img src="${roleIconURL(key, player.role === key ? '#ffffff' : '#64748b')}" alt="" draggable="false" class="w-5 h-5" /></button>
                 `).join('')}
               </div>
               <div class="flex items-center gap-0.5 mt-1" role="group" aria-label="Ability">
@@ -1468,7 +1558,7 @@
     function drawSingleTeamPoster(canvas, ctx, teamObj, roster) {
       const width = 900;
       const rowHeight = 56;
-      const headerHeight = 260;
+      const headerHeight = 310;
       const footerHeight = 90;
       const height = Math.max(920, headerHeight + roster.length * rowHeight + footerHeight);
 
@@ -1523,8 +1613,10 @@
       ctx.lineTo(width - 80, 232);
       ctx.stroke();
 
+      drawRoleCounts(ctx, roster, 80, 248, width - 160);
+
       // Player List Rows
-      let y = 262;
+      let y = 304;
       roster.forEach((player, idx) => {
         // Alternating row card
         ctx.fillStyle = idx % 2 === 0 ? 'rgba(255,255,255,0.05)' : 'rgba(255,255,255,0.025)';
@@ -1551,11 +1643,11 @@
         ctx.textAlign = 'left';
         ctx.fillStyle = '#f8fafc';
         ctx.font = player.isCaptain ? '700 22px Inter, sans-serif' : '600 21px Inter, sans-serif';
-        const nameMax = (player.role ? width - 345 : width - 230) - 146 - 12;
+        const nameMax = (player.role ? width - 260 : width - 230) - 146 - 12;
         ctx.fillText(player.name, 146, y + 30, nameMax);
 
         // Role badge (fixed column, left of the captain badge)
-        drawRoleBadge(ctx, player.role, width - 345, y + 9, 118, 28);
+        drawRoleBadge(ctx, player.role, width - 260, y + 8, 30);
 
         // Captain Badge on Right
         if (player.isCaptain) {
@@ -1583,7 +1675,7 @@
       const width = 1280;
       const maxRows = Math.max(rosterA.length, rosterB.length, 11);
       const rowHeight = 54;
-      const headerHeight = 285;
+      const headerHeight = 335;
       const footerHeight = 90;
       // Extra space for the balance panel when both squads have players
       const balanceHeight = rosterA.length && rosterB.length ? 170 : 0;
@@ -1675,13 +1767,13 @@
       ctx.strokeStyle = 'rgba(255,255,255,0.1)';
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.moveTo(width / 2, 240);
+      ctx.moveTo(width / 2, 290);
       ctx.lineTo(width / 2, rowsBottom - 20);
       ctx.stroke();
 
       // Render Helper for each column
       const drawColumn = (roster, startX, colWidth, accentColor) => {
-        let y = 250;
+        let y = 300;
         roster.forEach((player, idx) => {
           ctx.fillStyle = idx % 2 === 0 ? 'rgba(255,255,255,0.055)' : 'rgba(255,255,255,0.025)';
           drawRoundRect(ctx, startX, y, colWidth, 44, 10);
@@ -1707,10 +1799,10 @@
           ctx.textAlign = 'left';
           ctx.fillStyle = '#f8fafc';
           ctx.font = player.isCaptain ? '700 20px Inter, sans-serif' : '500 19px Inter, sans-serif';
-          const nameRight = player.role ? colWidth - 170 : colWidth - 62;
+          const nameRight = player.role ? colWidth - 96 : colWidth - 62;
           ctx.fillText(player.name, startX + 52, y + 28, nameRight - 52 - 10);
 
-          drawRoleBadge(ctx, player.role, startX + colWidth - 170, y + 9, 106, 26);
+          drawRoleBadge(ctx, player.role, startX + colWidth - 96, y + 7, 30);
 
           // Captain Tag
           if (player.isCaptain) {
@@ -1729,6 +1821,8 @@
       };
 
       const colWidth = width / 2 - 110;
+      drawRoleCounts(ctx, rosterA, 60, 230, colWidth);
+      drawRoleCounts(ctx, rosterB, width / 2 + 50, 230, colWidth);
       drawColumn(rosterA, 60, colWidth, teamA.color);
       drawColumn(rosterB, width / 2 + 50, colWidth, teamB.color);
 

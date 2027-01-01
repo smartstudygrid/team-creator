@@ -671,6 +671,37 @@
       renderAll();
     }
 
+    // Playing roles (stored in player.role, separate from the draft tag)
+    const ROLES = {
+      bat:  { short: 'Bat',  label: 'BATTER',      color: '#38bdf8', active: 'bg-sky-600 text-white border-sky-600' },
+      bowl: { short: 'Bowl', label: 'BOWLER',      color: '#fb7185', active: 'bg-rose-600 text-white border-rose-600' },
+      ar:   { short: 'AR',   label: 'ALL-ROUNDER', color: '#34d399', active: 'bg-emerald-600 text-white border-emerald-600' }
+    };
+
+    // Tapping the selected role again clears it
+    function setRole(id, role) {
+      const player = appState.players.find(p => p.id === id);
+      if (!player) return;
+      player.role = player.role === role ? '' : role;
+      saveState();
+      renderAll();
+      if (currentPosterMode && !document.getElementById('posterCanvasContainer').classList.contains('hidden')) {
+        redrawPoster();
+      }
+    }
+
+    function drawRoleBadge(ctx, role, x, y, w, h) {
+      const r = ROLES[role];
+      if (!r) return;
+      ctx.fillStyle = r.color;
+      drawRoundRect(ctx, x, y, w, h, 7);
+      ctx.fill();
+      ctx.fillStyle = '#090d16';
+      ctx.font = '800 12px Inter, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(r.label, x + w / 2, y + h / 2 + 4);
+    }
+
     function assignPlayerToTeam(playerId, targetTeam) {
       const player = appState.players.find(p => p.id === playerId);
       if (!player || player.team === targetTeam) return;
@@ -1151,9 +1182,19 @@
           <div class="flex items-center gap-2.5 min-w-0">
             <i class="fa-solid fa-grip-vertical text-slate-300 group-hover:text-slate-400 text-xs shrink-0"></i>
             <span class="w-5 text-xs font-bold text-slate-400 text-right shrink-0">${indexNum}.</span>
-            <span class="font-semibold text-sm text-slate-800 truncate">${escapeHTML(player.name)}</span>
-            ${capBadge}
-            ${retentionBadge}
+            <div class="min-w-0">
+              <div class="flex items-center gap-1.5 min-w-0">
+                <span class="font-semibold text-sm text-slate-800 truncate">${escapeHTML(player.name)}</span>
+                ${capBadge}
+                ${retentionBadge}
+              </div>
+              <div class="flex items-center gap-1 mt-1">
+                ${Object.entries(ROLES).map(([key, r]) => `
+                  <button onclick="setRole('${player.id}', '${key}')" aria-pressed="${player.role === key}" title="${r.label}"
+                    class="px-2 py-0.5 rounded-md border text-[10px] font-bold transition cursor-pointer ${player.role === key ? r.active : 'border-slate-200 text-slate-400 hover:text-slate-700 hover:border-slate-400'}">${r.short}</button>
+                `).join('')}
+              </div>
+            </div>
           </div>
 
           <div class="flex items-center gap-1 shrink-0">
@@ -1211,6 +1252,19 @@
       document.getElementById('posterCanvasContainer').classList.remove('hidden');
       document.getElementById('posterPreviewWrapper').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
       showToast('Squad graphic generated!', 'success');
+    }
+
+    function redrawPoster() {
+      const canvas = document.getElementById('squadCanvas');
+      const ctx = canvas.getContext('2d');
+      const rosterA = getSortedTeamRoster('A');
+      const rosterB = getSortedTeamRoster('B');
+      if (currentPosterMode === 'BOTH') {
+        drawBothTeamsPoster(canvas, ctx, appState.teamA, rosterA, appState.teamB, rosterB);
+      } else {
+        const isA = currentPosterMode === 'A';
+        drawSingleTeamPoster(canvas, ctx, isA ? appState.teamA : appState.teamB, isA ? rosterA : rosterB);
+      }
     }
 
     function drawRoundRect(ctx, x, y, width, height, radius) {
@@ -1313,7 +1367,11 @@
         ctx.textAlign = 'left';
         ctx.fillStyle = '#f8fafc';
         ctx.font = player.isCaptain ? '700 22px Inter, sans-serif' : '600 21px Inter, sans-serif';
-        ctx.fillText(player.name, 146, y + 30);
+        const nameMax = (player.role ? width - 345 : width - 230) - 146 - 12;
+        ctx.fillText(player.name, 146, y + 30, nameMax);
+
+        // Role badge (fixed column, left of the captain badge)
+        drawRoleBadge(ctx, player.role, width - 345, y + 9, 118, 28);
 
         // Captain Badge on Right
         if (player.isCaptain) {
@@ -1462,7 +1520,10 @@
           ctx.textAlign = 'left';
           ctx.fillStyle = '#f8fafc';
           ctx.font = player.isCaptain ? '700 20px Inter, sans-serif' : '500 19px Inter, sans-serif';
-          ctx.fillText(player.name, startX + 52, y + 28);
+          const nameRight = player.role ? colWidth - 170 : colWidth - 62;
+          ctx.fillText(player.name, startX + 52, y + 28, nameRight - 52 - 10);
+
+          drawRoleBadge(ctx, player.role, startX + colWidth - 170, y + 9, 106, 26);
 
           // Captain Tag
           if (player.isCaptain) {
